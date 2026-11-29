@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ONEBASE</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Workboard, My Money, My Lists and Planner in one place.">
+<!-- Home Screen app: name, icon and full-screen mode -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ONEBASE">
+<meta name="application-name" content="ONEBASE">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#0e4f5c">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<!-- Your ONEBASE link lives in config.js, so this file can be replaced in future updates without editing it. -->
+<script src="config.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; width: 100%; background: #f4f6f7; overflow: hidden; overscroll-behavior: none; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
+  @media (prefers-color-scheme: dark) { html, body { background: #0f1416; } }
+  /* iPhone makes a frame as wide as the page inside it; width 1px + min-width 100% keeps it exactly the screen width */
+  #app { position: fixed; left: 0; top: 0; width: 1px; min-width: 100%; max-width: 100%; height: calc(100% - env(safe-area-inset-bottom)); border: 0; display: block; }
+  #splash { position: fixed; inset: 0; background: #0e4f5c; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; z-index: 5; transition: opacity .35s ease; color: #fff; font: 600 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: .08em; }
+  #splash.gone { opacity: 0; pointer-events: none; }
+  .logo { width: 84px; height: 84px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .logo i { border-radius: 12px; background: #fff; }
+  .logo i:first-child { background: #f2a93b; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform: scale(.86); } }
+  @media (prefers-reduced-motion: reduce) { .logo i:first-child { animation: none; } #splash { transition: none; } }
+  #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 30px; text-align: center; font: 16px/1.5 system-ui, -apple-system, sans-serif; color: #1d2b30; z-index: 6; background: #f4f6f7; }
+  #tip { position: fixed; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 7; display: none; gap: 12px; align-items: center; padding: 14px 14px 14px 16px; border-radius: 18px; background: #0e4f5c; color: #fff; box-shadow: 0 14px 36px rgba(0,0,0,.3); font: 14px/1.4 system-ui, -apple-system, sans-serif; }
+  #tip b { display: block; font-size: 15px; } #tip .grow { flex: 1; }
+  #tip button { background: #fff; color: #0e4f5c; border: 0; border-radius: 12px; padding: 9px 14px; font: 700 14px system-ui, sans-serif; cursor: pointer; }
+  #tip .x { background: none; color: #fff; font-size: 22px; padding: 4px 6px; }
+  .share { display: inline-block; width: 15px; height: 15px; vertical-align: -2px; }
+</style>
+</head>
+<body>
+<div id="splash" role="status" aria-label="Opening ONEBASE"><div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></div>ONEBASE</div>
+<iframe id="app" title="ONEBASE" allow="clipboard-read; clipboard-write; camera; microphone; geolocation; fullscreen"></iframe>
+<div id="msg"></div>
+<div id="tip" role="dialog" aria-label="Add ONEBASE to your Home Screen"><div class="grow" id="tipText"></div><button type="button" id="tipGo" hidden>Install</button><button type="button" class="x" id="tipX" aria-label="Not now">×</button></div>
+<script>
+(function () {
+  var frame = document.getElementById('app'), splash = document.getElementById('splash');
+  var base = String(window.ONEBASE_URL || '').split('?')[0];
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(base)) {
+    var m = document.getElementById('msg'); m.style.display = 'flex';
+    m.textContent = 'Put your ONEBASE web app link (ending in /exec) in config.js.';
+    splash.classList.add('gone'); return;
+  }
+  /* Open the page asked for (?app=money etc.), always with shell=1 so ONEBASE knows it is inside the app. */
+  function inner(u) {
+    var url = new URL(u, base);
+    url.searchParams.set('shell', '1');
+    return url.toString();
+  }
+  function startUrl() {
+    var q = new URLSearchParams(location.search), u = new URL(base);
+    ['app', 'view'].forEach(function (k) { if (q.get(k)) u.searchParams.set(k, q.get(k)); });
+    return inner(u.toString());
+  }
+  function show(u) {
+    splash.classList.remove('gone');
+    frame.src = u;
+    var page = new URL(u), q = new URLSearchParams();
+    ['app', 'view'].forEach(function (k) { if (page.searchParams.get(k)) q.set(k, page.searchParams.get(k)); });
+    try { history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); } catch (e) {}
+  }
+  frame.addEventListener('load', function () { setTimeout(function () { splash.classList.add('gone'); }, 250); });
+  /* ONEBASE asks to move to another of its pages: load it here, so the app stays full-screen. */
+  var themeMeta = document.querySelector('meta[name=theme-color]');
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || !/(^https:\/\/script\.google\.com$)|(\.googleusercontent\.com$)/.test(e.origin)) return;
+    if (d.type === 'onebase-theme' && /^rgba?\([\d.,\s%]+\)$|^#[0-9a-f]{3,8}$/i.test(String(d.bg || ''))) {   // match the edges to ONEBASE's colours
+      document.documentElement.style.background = document.body.style.background = d.bg;
+      if (themeMeta) themeMeta.setAttribute('content', d.bg);
+      return;
+    }
+    if (d.type !== 'onebase-nav' || typeof d.url !== 'string') return;
+    if (d.url.split('?')[0] !== base) return;   // only ONEBASE's own pages
+    show(inner(d.url));
+  });
+  show(startUrl());
+
+  /* In the browser (not yet on the Home Screen): explain how to add it, once. */
+  var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+  var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var seen = false; try { seen = !!localStorage.getItem('ob_launcher_tip'); } catch (e) {}
+  var tip = document.getElementById('tip'), txt = document.getElementById('tipText'), go = document.getElementById('tipGo'), deferred = null;
+  function hide() { tip.style.display = 'none'; try { localStorage.setItem('ob_launcher_tip', '1'); } catch (e) {} }
+  document.getElementById('tipX').onclick = hide;
+  if (!standalone && !seen && ios) {
+    txt.innerHTML = '<b>Add ONEBASE to your Home Screen</b>Tap <svg class="share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg> Share, then <b style="display:inline">Add to Home Screen</b>.';
+    setTimeout(function () { tip.style.display = 'flex'; }, 3000);
+  }
+  window.addEventListener('beforeinstallprompt', function (e) {   // Android / Chrome
+    e.preventDefault(); deferred = e; if (standalone || seen) return;
+    txt.innerHTML = '<b>Install ONEBASE</b>Opens full-screen from your Home Screen.';
+    go.hidden = false; tip.style.display = 'flex';
+  });
+  go.onclick = function () { if (!deferred) return; deferred.prompt(); deferred.userChoice.then(hide, hide); };
+})();
+</script>
+</body>
+</html>
