@@ -63,7 +63,9 @@
     ['app', 'view'].forEach(function (k) { if (q.get(k)) u.searchParams.set(k, q.get(k)); });
     return inner(u.toString());
   }
+  var cur = '';
   function show(u) {
+    cur = u;
     splash.classList.remove('gone');
     frame.src = u;
     var page = new URL(u), q = new URLSearchParams();
@@ -73,12 +75,33 @@
   frame.addEventListener('load', function () { setTimeout(function () { splash.classList.add('gone'); }, 250); });
   /* ONEBASE asks to move to another of its pages: load it here, so the app stays full-screen. */
   var themeMeta = document.querySelector('meta[name=theme-color]');
+  var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+  var KEEP_KEYS = ['ob_token', 'ob_dev', 'ob_seen_ver', 'ob_theme'];
+  function keepRead() { try { return JSON.parse(localStorage.getItem('onebase_keep') || '{}') || {}; } catch (e) { return {}; } }
+  function keepWrite(o) { try { localStorage.setItem('onebase_keep', JSON.stringify(o)); } catch (e) {} }
+  function fromApp(w) {   // the message must come from inside ONEBASE's own frame
+    function inside(f, depth) {   // Google nests ONEBASE two or three frames deep
+      if (f === w) return true; if (!depth) return false;
+      try { for (var i = 0; i < f.frames.length; i++) if (inside(f.frames[i], depth - 1)) return true; } catch (e) {}
+      return false;
+    }
+    return !!w && !!frame.contentWindow && inside(frame.contentWindow, 4);
+  }
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (!d || !/(^https:\/\/script\.google\.com$)|(\.googleusercontent\.com$)/.test(e.origin)) return;
     if (d.type === 'onebase-theme' && /^rgba?\([\d.,\s%]+\)$|^#[0-9a-f]{3,8}$/i.test(String(d.bg || ''))) {   // match the edges to ONEBASE's colours
       document.documentElement.style.background = document.body.style.background = d.bg;
       if (themeMeta) themeMeta.setAttribute('content', d.bg);
+      return;
+    }
+    /* Stay signed in (Home Screen app only): phones may wipe what ONEBASE saves inside this page each time the app
+       is closed, so this page keeps a copy of a few ONEBASE values and hands them back. Only for ONEBASE's own frame. */
+    if (d.type === 'onebase-keep-get' || d.type === 'onebase-keep-set' || d.type === 'onebase-reload') {
+      if (!fromApp(e.source)) return;
+      if (d.type === 'onebase-reload') { if (cur) show(cur); return; }
+      if (d.type === 'onebase-keep-get') { e.source.postMessage({ type: 'onebase-keep', on: standalone, data: standalone ? keepRead() : {} }, e.origin); return; }
+      if (standalone && KEEP_KEYS.indexOf(d.key) >= 0) { var k = keepRead(); if (typeof d.value === 'string' && d.value.length < 4000) k[d.key] = d.value; else delete k[d.key]; keepWrite(k); }
       return;
     }
     if (d.type !== 'onebase-nav' || typeof d.url !== 'string') return;
@@ -88,7 +111,6 @@
   show(startUrl());
 
   /* In the browser (not yet on the Home Screen): explain how to add it, once. */
-  var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
   var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var seen = false; try { seen = !!localStorage.getItem('ob_launcher_tip'); } catch (e) {}
   var tip = document.getElementById('tip'), txt = document.getElementById('tipText'), go = document.getElementById('tipGo'), deferred = null;
