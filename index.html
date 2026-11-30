@@ -25,9 +25,13 @@
   #app { position: fixed; left: 0; top: 0; width: 1px; min-width: 100%; max-width: 100%; height: calc(100% - env(safe-area-inset-bottom)); border: 0; display: block; }
   #splash { position: fixed; inset: 0; background: #0e4f5c; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; z-index: 5; transition: opacity .35s ease; color: #fff; font: 600 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: .08em; }
   #splash.gone { opacity: 0; pointer-events: none; }
-  .logo { width: 84px; height: 84px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .logo { width: 84px; height: 84px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 8px; }
+  .logo i { min-width: 0; min-height: 0; }
   .logo i { border-radius: 12px; background: #fff; }
-  .logo i:first-child { background: #f2a93b; animation: pulse 1.2s ease-in-out infinite; }
+  .logo i:first-child { background: #f2a93b; animation: pulse 1.2s ease-in-out infinite; display: grid; place-items: center; }
+  /* Opening one app: its icon sits in the first tile, in the app's colour */
+  .logo i:first-child svg { width: 64%; height: 64%; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #splash[data-app] .logo i:first-child { box-shadow: 0 0 0 2px rgba(255,255,255,.9); }
   @keyframes pulse { 50% { transform: scale(.86); } }
   @media (prefers-reduced-motion: reduce) { .logo i:first-child { animation: none; } #splash { transition: none; } }
   #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 30px; text-align: center; font: 16px/1.5 system-ui, -apple-system, sans-serif; color: #1d2b30; z-index: 6; background: #f4f6f7; }
@@ -39,7 +43,7 @@
 </style>
 </head>
 <body>
-<div id="splash" role="status" aria-label="Opening ONEBASE"><div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></div>ONEBASE</div>
+<div id="splash" role="status" aria-label="Opening ONEBASE"><div class="logo" aria-hidden="true"><i id="tile"></i><i></i><i></i><i></i></div><span id="splashName">ONEBASE</span></div>
 <iframe id="app" title="ONEBASE" allow="clipboard-read; clipboard-write; camera; microphone; geolocation; fullscreen"></iframe>
 <div id="msg"></div>
 <div id="tip" role="dialog" aria-label="Add ONEBASE to your Home Screen"><div class="grow" id="tipText"></div><button type="button" id="tipGo" hidden>Install</button><button type="button" class="x" id="tipX" aria-label="Not now">×</button></div>
@@ -64,8 +68,25 @@
     return inner(u.toString());
   }
   var cur = '';
+  /* Each app's own loading look: its icon in the first logo tile, in its colour (same icons as inside ONEBASE). */
+  var APPS = {
+    work: { name: 'Workboard', color: '#0e6f7f', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/><path d="M5.5 8h1.5M11.5 8h1.5M11.5 11h1.5M17.5 8h1.5"/>' },
+    money: { name: 'My Money', color: '#4F46E5', icon: '<path d="M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 7l12-4v4"/><circle cx="16" cy="13.5" r="1.2"/>' },
+    lists: { name: 'My Lists', color: '#C2410C', icon: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11"/><circle cx="5" cy="18" r="1.4"/>' },
+    planner: { name: 'Planner', color: '#2563EB', icon: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8 14h2M14 14h2M8 17h2"/>' }
+  };
+  function splashFor(u) {
+    var id = ''; try { id = new URL(u).searchParams.get('app') || ''; } catch (e) {}
+    var a = APPS[id], tile = document.getElementById('tile');
+    tile.innerHTML = a ? '<svg viewBox="0 0 24 24">' + a.icon + '</svg>' : '';
+    tile.style.background = a ? a.color : '';
+    document.getElementById('splashName').textContent = a ? a.name : 'ONEBASE';
+    splash.setAttribute('aria-label', 'Opening ' + (a ? a.name : 'ONEBASE'));
+    if (a) splash.setAttribute('data-app', id); else splash.removeAttribute('data-app');
+  }
   function show(u) {
     cur = u;
+    splashFor(u);
     splash.classList.remove('gone');
     frame.src = u;
     var page = new URL(u), q = new URLSearchParams();
@@ -76,7 +97,7 @@
   /* ONEBASE asks to move to another of its pages: load it here, so the app stays full-screen. */
   var themeMeta = document.querySelector('meta[name=theme-color]');
   var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-  var KEEP_KEYS = ['ob_token', 'ob_dev', 'ob_seen_ver', 'ob_theme'];
+  var KEEP_KEYS = ['ob_token', 'ob_dev', 'ob_seen_ver', 'ob_theme', 'ob_sound'];
   function keepRead() { try { return JSON.parse(localStorage.getItem('onebase_keep') || '{}') || {}; } catch (e) { return {}; } }
   function keepWrite(o) { try { localStorage.setItem('onebase_keep', JSON.stringify(o)); } catch (e) {} }
   function fromApp(w) {   // the message must come from inside ONEBASE's own frame
