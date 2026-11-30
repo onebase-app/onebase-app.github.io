@@ -84,8 +84,9 @@
     splash.setAttribute('aria-label', 'Opening ' + (a ? a.name : 'ONEBASE'));
     if (a) splash.setAttribute('data-app', id); else splash.removeAttribute('data-app');
   }
+  var navAt = 0;
   function show(u) {
-    cur = u;
+    cur = u; navAt = Date.now();
     splashFor(u);
     splash.classList.remove('gone');
     frame.src = u;
@@ -98,8 +99,24 @@
   var themeMeta = document.querySelector('meta[name=theme-color]');
   var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
   var KEEP_KEYS = ['ob_token', 'ob_dev', 'ob_seen_ver', 'ob_theme', 'ob_sound'];
-  function keepRead() { try { return JSON.parse(localStorage.getItem('onebase_keep') || '{}') || {}; } catch (e) { return {}; } }
-  function keepWrite(o) { try { localStorage.setItem('onebase_keep', JSON.stringify(o)); } catch (e) {} }
+  /* v5: each kept value is its own entry ('ok_' + name). Small settings as before, plus (ONEBASE v3.9) each app's last
+     data ('obc_…', up to 1.5 MB each) and the owner's speed log, so the app opens with your last data. */
+  var KEEP_MAX = 1500000;
+  function keepOk(k) { return KEEP_KEYS.indexOf(k) >= 0 || /^obc_[\w.@-]{1,120}$/.test(k) || k === 'ob_perf'; }
+  function keepRead() {
+    var o = {};
+    try { var old = JSON.parse(localStorage.getItem('onebase_keep') || 'null'); if (old) { Object.keys(old).forEach(function (k) { if (keepOk(k)) { o[k] = old[k]; try { localStorage.setItem('ok_' + k, old[k]); } catch (e) {} } }); localStorage.removeItem('onebase_keep'); } } catch (e) {}
+    try { for (var i = 0; i < localStorage.length; i++) { var n = localStorage.key(i); if (n && n.indexOf('ok_') === 0 && keepOk(n.slice(3))) o[n.slice(3)] = localStorage.getItem(n); } } catch (e) {}
+    return o;
+  }
+  function keepSet(k, v) {
+    if (!keepOk(k)) return;
+    if (typeof v !== 'string' || !v) { try { localStorage.removeItem('ok_' + k); } catch (e) {} if (k === 'ob_token') keepDropData(); return; }
+    if (v.length > (KEEP_KEYS.indexOf(k) >= 0 ? 4000 : KEEP_MAX)) return;
+    try { localStorage.setItem('ok_' + k, v); }
+    catch (e) { keepDropData(); try { localStorage.setItem('ok_' + k, v); } catch (x) {} }   // full: drop the app data copies first
+  }
+  function keepDropData() { try { Object.keys(localStorage).forEach(function (n) { if (/^ok_obc_/.test(n)) localStorage.removeItem(n); }); } catch (e) {} }
   function fromApp(w) {   // the message must come from inside ONEBASE's own frame
     function inside(f, depth) {   // Google nests ONEBASE two or three frames deep
       if (f === w) return true; if (!depth) return false;
@@ -121,8 +138,8 @@
     if (d.type === 'onebase-keep-get' || d.type === 'onebase-keep-set' || d.type === 'onebase-reload') {
       if (!fromApp(e.source)) return;
       if (d.type === 'onebase-reload') { if (cur) show(cur); return; }
-      if (d.type === 'onebase-keep-get') { e.source.postMessage({ type: 'onebase-keep', on: standalone, data: standalone ? keepRead() : {} }, e.origin); return; }
-      if (standalone && KEEP_KEYS.indexOf(d.key) >= 0) { var k = keepRead(); if (typeof d.value === 'string' && d.value.length < 4000) k[d.key] = d.value; else delete k[d.key]; keepWrite(k); }
+      if (d.type === 'onebase-keep-get') { e.source.postMessage({ type: 'onebase-keep', on: standalone, navAt: navAt, data: standalone ? keepRead() : {} }, e.origin); return; }
+      if (standalone && typeof d.key === 'string') keepSet(d.key, d.value);
       return;
     }
     if (d.type !== 'onebase-nav' || typeof d.url !== 'string') return;
