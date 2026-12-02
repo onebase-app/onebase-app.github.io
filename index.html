@@ -164,6 +164,18 @@
     go.hidden = false; tip.style.display = 'flex';
   });
   go.onclick = function () { if (!deferred) return; deferred.prompt(); deferred.userChoice.then(hide, hide); };
+  /* v6: Android without Chrome's prompt (other browsers, apps like WhatsApp or Gmail, or Chrome deciding not to ask):
+     show the steps instead, so there is always a way to install. ?install=1 shows them even if dismissed before. */
+  var android = /Android/i.test(navigator.userAgent), ask = /[?&]install=1/.test(location.search);
+  var inApp = /; wv\)|FBAN|FBAV|Instagram|WhatsApp|Line\/|GSA\//i.test(navigator.userAgent);
+  if (android && !standalone && (!seen || ask)) setTimeout(function () {
+    if (deferred) { if (ask) { txt.innerHTML = '<b>Install ONEBASE</b>Opens full-screen from your Home Screen.'; go.hidden = false; tip.style.display = 'flex'; } return; }
+    txt.innerHTML = inApp
+      ? '<b>Open this page in Chrome to install</b>Tap ⋮ (top right) → <b>Open in Chrome</b> (or Open in browser), then install from there.'
+      : '<b>Install ONEBASE</b>Tap ⋮ (top right) → <b>Install app</b> or <b>Add to Home screen</b>.';
+    go.hidden = true; tip.style.display = 'flex';
+  }, 4000);
+  if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });   // v6: lets Chrome offer the install
 })();
 </script>
 </body>
