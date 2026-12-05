@@ -52,7 +52,9 @@
   var frame = document.getElementById('app'), splash = document.getElementById('splash');
   var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
   var base = String(window.ONEBASE_URL || '').split('?')[0];
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(base)) {
+  /* v8: ONEBASE itself may run on Cloudflare (https://<name>.<account>.workers.dev/exec): then its pages come straight from there. */
+  var onCloud = /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/exec$/i.test(base);
+  if (!onCloud && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(base)) {
     var m = document.getElementById('msg'); m.style.display = 'flex';
     m.textContent = 'Put your ONEBASE web app link (ending in /exec) in config.js.';
     splash.classList.add('gone'); return;
@@ -134,7 +136,7 @@
   }
   window.addEventListener('message', function (e) {
     var d = e.data;
-    var fromGoogle = /(^https:\/\/script\.google\.com$)|(\.googleusercontent\.com$)/.test(e.origin);
+    var fromGoogle = onCloud ? (e.origin === new URL(base).origin && e.source === frame.contentWindow) : /(^https:\/\/script\.google\.com$)|(\.googleusercontent\.com$)/.test(e.origin);
     var fromCloud = !!cloud && e.origin === cloud && e.source === frame.contentWindow;   // v7: My Money on Cloudflare, shown directly in the frame
     if (!d || !(fromGoogle || fromCloud)) return;
     if (d.type === 'onebase-theme' && /^rgba?\([\d.,\s%]+\)$|^#[0-9a-f]{3,8}$/i.test(String(d.bg || ''))) {   // match the edges to ONEBASE's colours
