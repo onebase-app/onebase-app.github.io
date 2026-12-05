@@ -50,12 +50,18 @@
 <script>
 (function () {
   var frame = document.getElementById('app'), splash = document.getElementById('splash');
+  var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
   var base = String(window.ONEBASE_URL || '').split('?')[0];
   if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(base)) {
     var m = document.getElementById('msg'); m.style.display = 'flex';
     m.textContent = 'Put your ONEBASE web app link (ending in /exec) in config.js.';
     splash.classList.add('gone'); return;
   }
+  /* v7: My Money may run on Cloudflare (ONEBASE v3.23). Its address is learned from ONEBASE itself (the first time
+     ONEBASE opens it here) and kept, so only ONEBASE's own pages and that one address are ever shown. */
+  var cloud = ''; try { cloud = localStorage.getItem('ob_cloud_origin') || ''; } catch (e) {}
+  var CLOUD_PAGE = /^(https:\/\/[a-z0-9.-]+)\/money(?:[?#]|$)/i;
+  function isCloud(u) { var m = CLOUD_PAGE.exec(String(u || '')); return !!(m && cloud && m[1] === cloud); }
   /* Open the page asked for (?app=money etc.), always with shell=1 so ONEBASE knows it is inside the app. */
   function inner(u) {
     var url = new URL(u, base);
@@ -64,6 +70,7 @@
   }
   function startUrl() {
     var q = new URLSearchParams(location.search), u = new URL(base);
+    if (q.get('app') === 'money' && cloud && standalone) return inner(cloud + '/money');   // v7: straight to My Money (the app keeps the sign-in)
     ['app', 'view'].forEach(function (k) { if (q.get(k)) u.searchParams.set(k, q.get(k)); });
     return inner(u.toString());
   }
@@ -76,7 +83,7 @@
     planner: { name: 'Planner', color: '#2563EB', icon: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8 14h2M14 14h2M8 17h2"/>' }
   };
   function splashFor(u) {
-    var id = ''; try { id = new URL(u).searchParams.get('app') || ''; } catch (e) {}
+    var id = ''; try { id = isCloud(u) ? 'money' : (new URL(u).searchParams.get('app') || ''); } catch (e) {}
     var a = APPS[id], tile = document.getElementById('tile');
     tile.innerHTML = a ? '<svg viewBox="0 0 24 24">' + a.icon + '</svg>' : '';
     tile.style.background = a ? a.color : '';
@@ -91,13 +98,13 @@
     splash.classList.remove('gone');
     frame.src = u;
     var page = new URL(u), q = new URLSearchParams();
+    if (isCloud(u)) q.set('app', 'money');
     ['app', 'view'].forEach(function (k) { if (page.searchParams.get(k)) q.set(k, page.searchParams.get(k)); });
     try { history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); } catch (e) {}
   }
   frame.addEventListener('load', function () { setTimeout(function () { splash.classList.add('gone'); }, 250); });
   /* ONEBASE asks to move to another of its pages: load it here, so the app stays full-screen. */
   var themeMeta = document.querySelector('meta[name=theme-color]');
-  var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
   var KEEP_KEYS = ['ob_token', 'ob_dev', 'ob_seen_ver', 'ob_theme', 'ob_sound'];
   /* v5: each kept value is its own entry ('ok_' + name). Small settings as before, plus (ONEBASE v3.9) each app's last
      data ('obc_…', up to 1.5 MB each) and the owner's speed log, so the app opens with your last data. */
@@ -127,7 +134,9 @@
   }
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (!d || !/(^https:\/\/script\.google\.com$)|(\.googleusercontent\.com$)/.test(e.origin)) return;
+    var fromGoogle = /(^https:\/\/script\.google\.com$)|(\.googleusercontent\.com$)/.test(e.origin);
+    var fromCloud = !!cloud && e.origin === cloud && e.source === frame.contentWindow;   // v7: My Money on Cloudflare, shown directly in the frame
+    if (!d || !(fromGoogle || fromCloud)) return;
     if (d.type === 'onebase-theme' && /^rgba?\([\d.,\s%]+\)$|^#[0-9a-f]{3,8}$/i.test(String(d.bg || ''))) {   // match the edges to ONEBASE's colours
       document.documentElement.style.background = document.body.style.background = d.bg;
       if (themeMeta) themeMeta.setAttribute('content', d.bg);
@@ -136,15 +145,19 @@
     /* Stay signed in (Home Screen app only): phones may wipe what ONEBASE saves inside this page each time the app
        is closed, so this page keeps a copy of a few ONEBASE values and hands them back. Only for ONEBASE's own frame. */
     if (d.type === 'onebase-keep-get' || d.type === 'onebase-keep-set' || d.type === 'onebase-reload') {
-      if (!fromApp(e.source)) return;
+      if (!fromCloud && !fromApp(e.source)) return;
       if (d.type === 'onebase-reload') { if (cur) show(cur); return; }
       if (d.type === 'onebase-keep-get') { e.source.postMessage({ type: 'onebase-keep', on: standalone, navAt: navAt, data: standalone ? keepRead() : {} }, e.origin); return; }
       if (standalone && typeof d.key === 'string') keepSet(d.key, d.value);
       return;
     }
     if (d.type !== 'onebase-nav' || typeof d.url !== 'string') return;
-    if (d.url.split('?')[0] !== base) return;   // only ONEBASE's own pages
-    show(inner(d.url));
+    if (d.url.split('?')[0] === base) { show(inner(d.url)); return; }   // ONEBASE's own pages
+    var m = CLOUD_PAGE.exec(d.url);
+    if (m && (isCloud(d.url) || (fromGoogle && fromApp(e.source)))) {   // My Money on Cloudflare: learned from ONEBASE itself
+      if (m[1] !== cloud) { cloud = m[1]; try { localStorage.setItem('ob_cloud_origin', cloud); } catch (x) {} }
+      show(inner(d.url));
+    }
   });
   show(startUrl());
 
