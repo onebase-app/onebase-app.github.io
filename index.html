@@ -39,6 +39,24 @@
   #tip b { display: block; font-size: 15px; } #tip .grow { flex: 1; }
   #tip button { background: #fff; color: #0e4f5c; border: 0; border-radius: 12px; padding: 9px 14px; font: 700 14px system-ui, sans-serif; cursor: pointer; }
   #tip .x { background: none; color: #fff; font-size: 22px; padding: 4px 6px; }
+  /* v9: on phones, the install screen (ONEBASE is used as the installed app there) */
+  #gate { position: fixed; inset: 0; z-index: 8; display: none; overflow-y: auto; background: #f4f6f7; color: #1d2b30; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #gate .in { max-width: 460px; margin: 0 auto; padding: calc(28px + env(safe-area-inset-top)) 22px calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18px; min-height: 100%; box-sizing: border-box; }
+  #gate .top { display: flex; align-items: center; gap: 14px; }
+  #gate .mark { width: 56px; height: 56px; border-radius: 15px; background: #0e4f5c; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 10px; box-sizing: border-box; flex: none; }
+  #gate .mark i { border-radius: 5px; background: #fff; } #gate .mark i:first-child { background: #f2a93b; }
+  #gate h1 { font-size: 24px; line-height: 1.2; margin: 0; letter-spacing: -.01em; }
+  #gate p { margin: 0; color: #46585e; }
+  #gate ol { margin: 0; padding: 0; list-style: none; counter-reset: s; display: flex; flex-direction: column; gap: 10px; }
+  #gate li { counter-increment: s; display: flex; gap: 12px; align-items: flex-start; background: #fff; border-radius: 14px; padding: 13px 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  #gate li::before { content: counter(s); flex: none; width: 26px; height: 26px; border-radius: 50%; background: #0e4f5c; color: #fff; font: 700 14px/26px system-ui, sans-serif; text-align: center; }
+  #gate li b { font-weight: 650; }
+  #gate .go { border: 0; border-radius: 14px; background: #0e4f5c; color: #fff; font: 700 17px system-ui, sans-serif; padding: 15px; cursor: pointer; width: 100%; }
+  #gate .ok { background: #e7f4ec; color: #14532d; border-radius: 14px; padding: 14px; }
+  #gate .ico { display: inline-block; width: 18px; height: 18px; vertical-align: -3px; }
+  #gate .alt { margin-top: auto; text-align: center; font-size: 14px; }
+  #gate .alt button { background: none; border: 0; color: #46585e; text-decoration: underline; font: inherit; cursor: pointer; padding: 8px; }
+  @media (prefers-color-scheme: dark) { #gate { background: #0f1416; color: #e6eef0; } #gate p, #gate .alt button { color: #a9b8bd; } #gate li { background: #182226; box-shadow: none; } #gate .ok { background: #12301f; color: #bfe8cc; } }
   .share { display: inline-block; width: 15px; height: 15px; vertical-align: -2px; }
 </style>
 </head>
@@ -46,6 +64,12 @@
 <div id="splash" role="status" aria-label="Opening ONEBASE"><div class="logo" aria-hidden="true"><i id="tile"></i><i></i><i></i><i></i></div><span id="splashName">ONEBASE</span></div>
 <iframe id="app" title="ONEBASE" allow="clipboard-read; clipboard-write; camera; microphone; geolocation; fullscreen"></iframe>
 <div id="msg"></div>
+<div id="gate" role="dialog" aria-labelledby="gateT"><div class="in">
+  <div class="top"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div><h1 id="gateT">Install ONEBASE</h1></div>
+  <p>On phones, ONEBASE works as an app. Install it once: it opens from your Home Screen, full screen, and keeps you signed in.</p>
+  <div id="gateBody"></div>
+  <div class="alt"><button type="button" id="gateWeb">Use in browser this time</button></div>
+</div></div>
 <div id="tip" role="dialog" aria-label="Add ONEBASE to your Home Screen"><div class="grow" id="tipText"></div><button type="button" id="tipGo" hidden>Install</button><button type="button" class="x" id="tipX" aria-label="Not now">×</button></div>
 <script>
 (function () {
@@ -161,20 +185,59 @@
       show(inner(d.url));
     }
   });
-  show(startUrl());
+  /* v9: phones (not tablets) use ONEBASE as the installed app. In a phone's browser this page shows the install steps
+     instead of ONEBASE; "Use in browser this time" opens it here until the browser is closed. */
+  var UA = navigator.userAgent;
+  var phone = /iPhone|iPod/.test(UA) || (/Android/.test(UA) && /Mobile/.test(UA));
+  var onceOk = false; try { onceOk = sessionStorage.getItem('ob_browser_once') === '1'; } catch (e) {}
+  var gate = document.getElementById('gate'), gateBody = document.getElementById('gateBody');
+  var gateOn = phone && !standalone && !onceOk;
+  var SHARE = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+  var DOTS = '<b>⋮</b>';
+  var promptEv = null;
+  function steps(list) { return '<ol>' + list.map(function (x) { return '<li><span>' + x + '</span></li>'; }).join('') + '</ol>'; }
+  function gateDraw(done) {
+    if (!gateOn) return;
+    var iOS = /iPhone|iPod/.test(UA), android = /Android/.test(UA);
+    var inApp = /FBAN|FBAV|Instagram|WhatsApp|Line\/|GSA\/|; wv\)|Snapchat|LinkedInApp|Twitter/i.test(UA);
+    var h = '';
+    if (done) h = '<div class="ok"><b>ONEBASE is installed.</b> Open it from your Home Screen (look for the ONEBASE icon). You can close this page.</div>';
+    else if (inApp) h = steps([iOS ? 'Tap <b>⋯</b> or the share button in this screen, then <b>Open in Safari</b> (or Open in browser).' : 'Tap ' + DOTS + ' (top right), then <b>Open in Chrome</b> (or Open in browser).',
+      'Install ONEBASE from there: this page shows you how.']);
+    else if (iOS && /CriOS/.test(UA)) h = steps(['Tap ' + SHARE + ' <b>Share</b> in the address bar (top right).', 'Tap <b>Add to Home Screen</b> (scroll down if needed).', 'Tap <b>Add</b>, then open ONEBASE from your Home Screen.']) +
+      '<p style="font-size:14px">Don’t see Add to Home Screen? Open this page in <b>Safari</b> and do the same there.</p>';
+    else if (iOS && /FxiOS|EdgiOS|OPiOS/.test(UA)) h = steps(['Tap the menu (☰ or ⋯), then ' + SHARE + ' <b>Share</b>.', 'Tap <b>Add to Home Screen</b>.', 'Tap <b>Add</b>, then open ONEBASE from your Home Screen.']) +
+      '<p style="font-size:14px">Don’t see Add to Home Screen? Open this page in <b>Safari</b>.</p>';
+    else if (iOS) h = steps(['Tap ' + SHARE + ' <b>Share</b> at the bottom of the screen.', 'Scroll down and tap <b>Add to Home Screen</b>.', 'Tap <b>Add</b>, then open ONEBASE from your Home Screen.']);
+    else if (android && promptEv) h = '<button type="button" class="go" id="gateGo">Install ONEBASE</button>';
+    else if (android && /SamsungBrowser/.test(UA)) h = steps(['Tap <b>☰</b> (bottom right).', 'Tap <b>Add page to</b> → <b>Home screen</b>.', 'Tap <b>Add</b>, then open ONEBASE from your Home screen.']);
+    else if (android && /Firefox/.test(UA)) h = steps(['Tap ' + DOTS + ' (top right).', 'Tap <b>Install</b> or <b>Add to Home screen</b>.', 'Open ONEBASE from your Home screen.']);
+    else h = steps(['Tap ' + DOTS + ' (top right) in Chrome.', 'Tap <b>Add to Home screen</b> (or <b>Install app</b>), then <b>Install</b>.', 'Open ONEBASE from your Home screen.']);
+    gateBody.innerHTML = h;
+    var g = document.getElementById('gateGo');
+    if (g) g.onclick = function () { var ev = promptEv; if (!ev) return; ev.prompt(); ev.userChoice.then(function (c) { promptEv = null; gateDraw(c && c.outcome === 'accepted'); }, function () { gateDraw(false); }); };
+  }
+  window.addEventListener('beforeinstallprompt', function (e) { if (!gateOn) return; e.preventDefault(); promptEv = e; gateDraw(false); });
+  window.addEventListener('appinstalled', function () { promptEv = null; gateDraw(true); });
+  document.getElementById('gateWeb').onclick = function () {
+    try { sessionStorage.setItem('ob_browser_once', '1'); } catch (e) {}
+    gateOn = false; gate.style.display = 'none'; show(startUrl());
+  };
+  if (gateOn) { gate.style.display = 'block'; splash.classList.add('gone'); gateDraw(false); }
+  else show(startUrl());
 
-  /* In the browser (not yet on the Home Screen): explain how to add it, once. */
+  /* In the browser (not yet on the Home Screen): explain how to add it, once. Phones get the install screen above. */
   var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var seen = false; try { seen = !!localStorage.getItem('ob_launcher_tip'); } catch (e) {}
   var tip = document.getElementById('tip'), txt = document.getElementById('tipText'), go = document.getElementById('tipGo'), deferred = null;
   function hide() { tip.style.display = 'none'; try { localStorage.setItem('ob_launcher_tip', '1'); } catch (e) {} }
   document.getElementById('tipX').onclick = hide;
-  if (!standalone && !seen && ios) {
+  if (!standalone && !seen && ios && !phone) {
     txt.innerHTML = '<b>Add ONEBASE to your Home Screen</b>Tap <svg class="share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg> Share, then <b style="display:inline">Add to Home Screen</b>.';
     setTimeout(function () { tip.style.display = 'flex'; }, 3000);
   }
   window.addEventListener('beforeinstallprompt', function (e) {   // Android / Chrome
-    e.preventDefault(); deferred = e; if (standalone || seen) return;
+    e.preventDefault(); deferred = e; if (standalone || seen || phone) return;
     txt.innerHTML = '<b>Install ONEBASE</b>Opens full-screen from your Home Screen.';
     go.hidden = false; tip.style.display = 'flex';
   });
@@ -183,7 +246,7 @@
      show the steps instead, so there is always a way to install. ?install=1 shows them even if dismissed before. */
   var android = /Android/i.test(navigator.userAgent), ask = /[?&]install=1/.test(location.search);
   var inApp = /; wv\)|FBAN|FBAV|Instagram|WhatsApp|Line\/|GSA\//i.test(navigator.userAgent);
-  if (android && !standalone && (!seen || ask)) setTimeout(function () {
+  if (android && !phone && !standalone && (!seen || ask)) setTimeout(function () {
     if (deferred) { if (ask) { txt.innerHTML = '<b>Install ONEBASE</b>Opens full-screen from your Home Screen.'; go.hidden = false; tip.style.display = 'flex'; } return; }
     txt.innerHTML = inApp
       ? '<b>Open this page in Chrome to install</b>Tap ⋮ (top right) → <b>Open in Chrome</b> (or Open in browser), then install from there.'
