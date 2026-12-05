@@ -131,7 +131,7 @@
   frame.addEventListener('load', function () { setTimeout(function () { splash.classList.add('gone'); }, 250); });
   /* ONEBASE asks to move to another of its pages: load it here, so the app stays full-screen. */
   var themeMeta = document.querySelector('meta[name=theme-color]');
-  var KEEP_KEYS = ['ob_token', 'ob_dev', 'ob_seen_ver', 'ob_theme', 'ob_sound'];
+  var KEEP_KEYS = ['ob_token', 'ob_dev', 'ob_seen_ver', 'ob_theme', 'ob_sound', 'ob_haptic'];
   /* v5: each kept value is its own entry ('ok_' + name). Small settings as before, plus (ONEBASE v3.9) each app's last
      data ('obc_…', up to 1.5 MB each) and the owner's speed log, so the app opens with your last data. */
   var KEEP_MAX = 1500000;
@@ -166,6 +166,13 @@
     if (d.type === 'onebase-theme' && /^rgba?\([\d.,\s%]+\)$|^#[0-9a-f]{3,8}$/i.test(String(d.bg || ''))) {   // match the edges to ONEBASE's colours
       document.documentElement.style.background = document.body.style.background = d.bg;
       if (themeMeta) themeMeta.setAttribute('content', d.bg);
+      return;
+    }
+    /* v10: vibration for taps inside ONEBASE. Android Chrome blocks vibration inside a framed page from another site,
+       so ONEBASE asks this page to vibrate (short patterns only). */
+    if (d.type === 'onebase-haptic') {
+      var p = typeof d.p === 'number' ? [d.p] : d.p;
+      if (Array.isArray(p) && p.length && p.length <= 9 && p.every(function (n) { return typeof n === 'number' && n >= 0 && n <= 200; })) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (x) {} }
       return;
     }
     /* Stay signed in (Home Screen app only): phones may wipe what ONEBASE saves inside this page each time the app
